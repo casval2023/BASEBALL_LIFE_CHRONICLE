@@ -1,0 +1,354 @@
+import {
+  modes, bands, defaults, positions, start, grade, labels, overall, schoolOptions, chooseSchool,
+  schoolYear, chooseJob, jobOptions, postYear, proYear, jobs
+} from './engine.mjs';
+import { schoolGroups } from './schools.mjs';
+import { resultData, drawCard, cardSize } from './life-card.mjs';
+import { animationDelay, effectModes, photoAsset, presentationSettings, seasonMoment } from './cinema.mjs';
+import { enableSound, muteSound, playCue } from './sound.mjs';
+
+const $ = id => document.getElementById(id);
+const app = $('app');
+// Use the original key so V01 careers can resume after the PWA updates.
+const key = 'baseball-life-chronicle-v01';
+const escape = value => String(value ?? '').replace(/[&<>"']/g,
+  c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const option = (value, label, selected = false) =>
+  `<option value="${escape(value)}" ${selected ? 'selected' : ''}>${escape(label)}</option>`;
+const effectOptions = current => effectModes.map(([value, name]) => option(value, name, value === current)).join('');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+let g = null;
+let last = null;
+let prefs = presentationSettings();
+let pending = null;
+
+function save() {
+  try { localStorage.setItem(key, JSON.stringify({ g, prefs, last })); }
+  catch { /* Play still works in restricted browser sessions. */ }
+}
+
+function restore() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(key));
+    if (!stored) return;
+    prefs = presentationSettings(stored.prefs);
+    g = stored.g || null;
+    last = stored.last || null;
+  } catch { /* A missing or invalid session starts at registration. */ }
+}
+
+function updateSetupSummary(effects) {
+  $('setup-effect-label').textContent = effectModes.find(([value]) => value === effects)[1];
+}
+
+function setup() {
+  app.replaceChildren($('setup').content.cloneNode(true));
+  const form = $('config');
+  $('positions').innerHTML = Object.entries(positions).map(([value, label]) => option(value, label)).join('');
+  form.elements.position.value = 'SS';
+  form.elements.effects.innerHTML = effectOptions(prefs.effects);
+  form.elements.sound.checked = prefs.sound;
+  form.elements.humor.checked = prefs.humor;
+  updateSetupSummary(prefs.effects);
+  $('weights').innerHTML = bands.map(([label, weight], i) =>
+    `<label>${label}<input name="w${i}" type="number" min="0" max="100" step="0.1" value="${weight}" required disabled></label>`).join('');
+  form.addEventListener('input', () => form.elements.w0.setCustomValidity(''));
+  form.addEventListener('change', event => {
+    if (event.target.name === 'mode') {
+      const enabled = form.elements.mode.value === 'custom';
+      $('custom').hidden = !enabled;
+      $('custom').querySelectorAll('input').forEach(input => { input.disabled = !enabled; });
+    }
+    updateSetupSummary(form.elements.effects.value);
+  });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const values = new FormData(form);
+    const mode = values.get('mode');
+    let settings = defaults;
+    if (mode === 'custom') {
+      const weights = bands.map((_, i) => Number(values.get(`w${i}`)));
+      if (!weights.some(weight => weight > 0)) {
+        form.elements.w0.setCustomValidity('合計が0より大きくなるように設定してください。');
+        form.elements.w0.reportValidity();
+        return;
+      }
+      settings = { minTalent: Number(values.get('talent')), onset: Number(values.get('onset')), streak: Number(values.get('streak')), weights };
+    }
+    const [seed, first, given] = crypto.getRandomValues(new Uint32Array(3));
+    const names = ['桐島', '藤野', '小谷', '川瀬', '西原', '篠宮'];
+    const givenNames = ['湊', '悠真', '蓮', '颯太', '直樹', '陸'];
+    const name = values.get('name').trim() || `${names[first % names.length]} ${givenNames[given % givenNames.length]}`;
+    g = start({ seed, name, position: values.get('position'), mode, settings });
+    prefs = { effects: values.get('effects'), sound: values.has('sound'), humor: values.has('humor') };
+    last = null;
+    if (soundOn()) enableSound();
+    save();
+    render(true, prefs.effects !== 'off');
+  });
+}
+
+const soundOn = () => prefs.sound && prefs.effects !== 'off' && !document.hidden;
+
+function momentMarkup(moment, reveal = false, period = '') {
+  const frame = photoAsset(moment.photo);
+  return `<div id="live" role="status" class="moment${reveal ? ' moment-reveal' : ''}" data-kind="${moment.kind}" data-impact="${moment.impact}">
+    <img class="moment-image" src="${frame.src}" style="object-position:${frame.x * 100}% ${frame.y * 100}%" alt="" decoding="async">
+    <div class="moment-tint" aria-hidden="true"></div>
+    <div class="moment-sweep" aria-hidden="true"></div>
+    <div class="moment-copy">${period ? `<span class="moment-period">${escape(period)}</span>` : ''}
+      <strong>${escape(moment.title)}</strong><small>${escape(moment.detail)}</small>
+    </div></div>`;
+}
+
+function finishPresentation(skipped = false) {
+  if (!pending) return;
+  const { timer, moment, focus } = pending;
+  pending = null;
+  clearTimeout(timer);
+  if (skipped) muteSound();
+  if (!skipped && moment.kind !== 'retirement' && soundOn()) playCue(moment.kind, prefs.effects);
+  render(focus || g.phase === 'done', !skipped);
+}
+
+function advance(action, period = '') {
+  if (pending) return;
+  const update = action();
+  if (!update) return;
+  last = { ...update, period };
+  save();
+  const moment = seasonMoment(g, last);
+  const delay = animationDelay(prefs.effects, moment, reduceMotion.matches);
+  const audible = soundOn();
+  if (audible) enableSound();
+
+  if (!delay) {
+    if (audible) playCue(moment.kind, prefs.effects);
+    render(true);
+    return;
+  }
+  if (moment.kind === 'retirement') {
+    $('live').outerHTML = momentMarkup(moment, true);
+    if (audible) playCue('retirement', prefs.effects);
+  } else {
+    const live = $('live');
+    live.classList.remove('moment-reveal');
+    live.classList.add('moment-rolling');
+    live.dataset.kind = 'rolling';
+    live.querySelector('.moment-copy').innerHTML =
+      `<strong>${last.arrival ? '新しいシーズンへ' : '今季の記録を集計中'}</strong>
+      ${last.arrival ? '' : '<div class="rolling-track" aria-hidden="true"></div>'}`;
+    if (audible) playCue('roll', prefs.effects);
+  }
+
+  const hadFocus = $('controls').contains(document.activeElement);
+  $('controls').innerHTML = '<button id="skip" class="secondary skip" type="button">演出をスキップ</button>';
+  $('skip').onclick = () => finishPresentation(true);
+  if (hadFocus) $('skip').focus({ preventScroll: true });
+
+  pending = { focus: hadFocus, moment, timer: setTimeout(finishPresentation, delay) };
+}
+
+function highlights() {
+  if (!g.highlights.length) return '';
+  return `<details class="summary"><summary>選手年表</summary>${g.highlights.slice().reverse().map(event =>
+    `<div class="result-row"><strong>${escape(event.title)}</strong><span>${escape(event.detail)}</span></div>`).join('')}</details>`;
+}
+
+function updateSchoolSelector() {
+  const region = $('region');
+  const school = $('school-name');
+  const previous = school.value;
+  school.innerHTML = option('', '架空校名（校種のみ）') + schoolGroups[Number(region.value)].slice(1).map(name => option(name, name)).join('');
+  if ([...school.options].some(item => item.value === previous)) school.value = previous;
+}
+
+function renderSchoolChoices(box) {
+  const high = g.phase === 'high';
+  box.innerHTML = `<h3>${high ? '高校の進学先を選ぶ' : '中学の所属先を選ぶ'}</h3>
+  ${high ? `<details class="preferences"><summary>実名高校を使う（任意）</summary><div class="split">
+    <label>都道府県<select id="region">${schoolGroups.map(([region], i) => option(i, region)).join('')}</select></label>
+    <label>学校名<select id="school-name"></select></label></div>
+    <p class="notice">校種は下から選びます。実名は表示に使用し、能力や結果はゲーム内の演算で決まります。</p></details>` : ''}
+  ${schoolOptions(g).map(c => `<button class="choice" data-tier="${c.tier}" ${c.eligible ? '' : 'disabled'}>${c.name}<small>${c.eligible ? c.description : '現在の能力では選べません'}</small></button>`).join('')}`;
+  if (high) {
+    $('region').onchange = updateSchoolSelector;
+    updateSchoolSelector();
+  }
+  box.querySelectorAll('[data-tier]').forEach(button => { button.onclick = () => advance(() => {
+    if (!chooseSchool(g, Number(button.dataset.tier), $('school-name')?.value || '')) return null;
+    return { arrival: high ? '高校野球、始動' : '中学野球、始動' };
+  }); });
+}
+
+function renderJobChoices(box) {
+  box.innerHTML = '<h3>高校卒業後の進路</h3>' + jobOptions(g).map(job =>
+    `<button class="choice" data-job="${job.id}" ${job.eligible ? '' : 'disabled'}>${job.label}<small>${job.eligible ? job.description : '進路条件に届きませんでした'}</small></button>`).join('');
+  box.querySelectorAll('[data-job]').forEach(button => { button.onclick = () => advance(() => {
+    if (!chooseJob(g, button.dataset.job)) return null;
+    return { arrival: '次の舞台へ' };
+  }); });
+}
+
+function choices() {
+  const box = $('controls');
+  if (g.phase === 'middle' || g.phase === 'high') return renderSchoolChoices(box);
+  if (g.phase === 'graduate') return renderJobChoices(box);
+
+  let period, action;
+  if (g.phase === 'school') {
+    period = grade(g.year);
+    action = () => schoolYear(g);
+  } else if (g.phase === 'post') {
+    period = `${jobs[g.path]} ${g.postYear + 1}年目`;
+    action = () => postYear(g);
+  } else {
+    period = `プロ${(g.pro?.years || 0) + 1}年目`;
+    action = () => proYear(g);
+  }
+  box.innerHTML = `<button id="advance" class="primary">${period}を抽選</button>
+    ${g.phase === 'pro' && g.pro ? '<button id="finish-career" class="secondary">現役最後の年まで進む</button>' : ''}`;
+  $('advance').onclick = () => advance(action, period);
+  if ($('finish-career')) $('finish-career').onclick = () => advance(() => {
+    let season;
+    while (g.phase === 'pro') season = proYear(g);
+    return season;
+  });
+}
+
+function bindPlaySettings() {
+  const effectSelect = $('play-effects');
+  const soundButton = $('play-sound');
+  const update = () => {
+    app.dataset.effects = prefs.effects;
+    soundButton.disabled = prefs.effects === 'off';
+    soundButton.textContent = `効果音 ${prefs.sound && !soundButton.disabled ? 'ON' : 'OFF'}`;
+    soundButton.setAttribute('aria-pressed', String(prefs.sound && !soundButton.disabled));
+  };
+  update();
+  effectSelect.onchange = () => {
+    prefs.effects = effectSelect.value;
+    if (prefs.effects === 'off') muteSound();
+    save();
+    if (pending) finishPresentation(true);
+    else update();
+  };
+  soundButton.onclick = () => {
+    prefs.sound = !prefs.sound;
+    if (soundOn()) enableSound();
+    else muteSound();
+    update();
+    save();
+  };
+}
+
+function render(focus = false, reveal = false) {
+  app.dataset.effects = prefs.effects;
+  if (!g) return setup();
+  if (g.phase === 'done') return result(focus, reveal);
+  const phases = { pro: 'プロ野球', post: jobs[g.path], middle: '中学進学', high: '高校進学', graduate: '高校卒業' };
+  const title = phases[g.phase] || grade(g.year);
+  const team = g.phase === 'pro' ? g.draft.team : g.phase === 'post' ? jobs[g.path] : g.schoolName || '少年野球チーム';
+  const moment = seasonMoment(g, last);
+  app.innerHTML = `<section class="scoreboard"><div class="strip"><span>${title}</span><span>${modes[g.mode].label}</span></div>
+    <h1 id="player" tabindex="-1">${escape(g.name)}</h1><p>${positions[g.position]} · ${escape(team)}</p>
+    <div class="innings" role="img" aria-label="高校卒業まで12年中${g.year}年終了">${Array.from({ length: 12 }, (_, i) =>
+      `<i class="${i < g.year ? 'filled' : ''}"></i>`).join('')}</div></section>
+    ${momentMarkup(moment, reveal, last?.period)}
+    <section class="paper season">
+      <h3>能力指数 <strong>${overall(g.stats)}</strong> <small>/ 1,000</small></h3>
+      <div class="ability${reveal ? ' ability-reveal' : ''}">${labels(g).map((name, i) =>
+        `<div class="skill" style="--row:${i}"><span>${name}</span><div class="meter" aria-hidden="true"><i style="width:${g.stats[i]}%"></i></div>
+        <strong>${g.stats[i]}</strong><span>${last?.deltas ? `+${last.deltas[i]}` : '—'}</span></div>`).join('')}</div>
+      <div id="controls"></div>
+      <div class="play-settings">
+        <label for="play-effects">演出</label><select id="play-effects">${effectOptions(prefs.effects)}</select>
+        <button id="play-sound" class="secondary" type="button" aria-pressed="false"></button>
+      </div>
+      ${highlights()}
+    </section>`;
+  choices();
+  bindPlaySettings();
+  if (focus) ($('advance') || $('controls').querySelector('button:not([disabled])') || $('player')).focus({ preventScroll: true });
+}
+
+function result(focus, reveal) {
+  const data = resultData(g, prefs.humor);
+  app.innerHTML = `<section class="result">
+    <h1 id="finished" tabindex="-1">引退 · 選手人生カード</h1>
+    <canvas id="card" width="${cardSize.width}" height="${cardSize.height}" class="${reveal ? 'card-reveal' : ''}" role="img"
+      aria-label="${escape(`${data.name} · ${data.title} · ${data.position} · 能力指数${data.score}`)}"></canvas>
+    <div class="actions"><button class="secondary" id="save-card" disabled>PNGを保存</button><button class="secondary" id="share-card" hidden disabled>画像を共有</button></div>
+    <p id="feedback" class="notice" role="status"></p>
+    <button class="primary" id="again">新しい選手をつくる</button>
+    <div class="paper"><h2>${escape(data.title)}</h2>
+      <div class="result-row"><strong>${escape(data.name)} · ${data.position} · ${data.mode}</strong>
+      <span>${data.peak ? 'ピーク' : '最終'}能力指数 ${data.score} / 1,000 · 高3 ${data.high} / 1,000</span>
+      <span>ゲーム内同世代順位（高3） ${data.rank}</span>
+      <span>${data.statLabels.map((name, i) => `${name} ${data.stats[i]}`).join(' / ')}</span></div>
+      ${data.rows.map(([label, line, extra]) => `<div class="result-row"><strong>${label}</strong><span>${escape(line)}</span>${extra ? `<span>${escape(extra)}</span>` : ''}</div>`).join('')}
+      ${highlights()}
+    </div></section>`;
+  const canvas = $('card');
+  let cardFile;
+  const failCard = () => {
+    if (canvas.isConnected) $('feedback').textContent = '画像の作成に失敗しました。ページを開き直して再試行できます。';
+  };
+  drawCard(canvas, data).then(() => {
+    if (!canvas.isConnected) return;
+    canvas.toBlob(blob => {
+      if (!canvas.isConnected) return;
+      if (!blob) return failCard();
+      cardFile = new File([blob], 'BaseballLifeChronicle-card.png', { type: 'image/png' });
+      $('save-card').disabled = false;
+      if (navigator.canShare?.({ files: [cardFile] })) {
+        $('share-card').hidden = false;
+        $('share-card').disabled = false;
+      }
+    }, 'image/png');
+  }).catch(failCard);
+  $('save-card').onclick = () => {
+    if (!cardFile) return;
+    const url = URL.createObjectURL(cardFile);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = cardFile.name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  };
+  $('share-card').onclick = async () => {
+    if (!cardFile) return;
+    try { await navigator.share({ files: [cardFile] }); }
+    catch (error) {
+      if (error.name !== 'AbortError' && canvas.isConnected) {
+        $('feedback').textContent = 'PNGを保存して、LINEなどに添付できます。';
+      }
+    }
+  };
+  $('again').onclick = () => {
+    g = null;
+    last = null;
+    muteSound();
+    save();
+    setup();
+    scrollTo(0, 0);
+  };
+  if (focus) {
+    scrollTo(0, 0);
+    $('finished').focus({ preventScroll: true });
+  }
+}
+
+reduceMotion.addEventListener('change', () => {
+  if (reduceMotion.matches && pending) finishPresentation(true);
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) muteSound();
+});
+
+restore();
+render();
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}

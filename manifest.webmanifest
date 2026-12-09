@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "野球人生 CHRONICLE",
+  "short_name": "野球人生",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#17111e",
+  "theme_color": "#22172d",
+  "icons": [
+    {"src":"icon-v02-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+    {"src":"icon-v02-512.png","sizes":"512x512","type":"image/png","purpose":"any"},
+    {"src":"icon-v02-maskable.png","sizes":"512x512","type":"image/png","purpose":"maskable"}
+  ]
+}
