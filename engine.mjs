@@ -182,45 +182,91 @@ export function postYear(g) {
   if (final && g.phase === 'post') g.phase = 'done';
   return growth;
 }
+export function abilityCap(g, index) {
+  return g.breakthrough?.axes.includes(index) ? 110 : 100;
+}
+
+export const abilityCeiling = g => 1000 + Math.round(100 * (g.breakthrough?.axes.length || 0) / g.stats.length);
+
+function tryBreakthrough(g) {
+  const p = g.pro;
+  if (g.breakthrough || g.age > 32 || p.years < 2 || p.topYears === 0 || overall(g.stats) < 865) return null;
+  const axes = g.stats.map((value, index) => ({ value, index }))
+    .filter(stat => stat.value >= 92)
+    .sort((a, b) => b.value - a.value || g.aptitude[b.index] - g.aptitude[a.index])
+    .slice(0, 2).map(stat => stat.index);
+  if (!axes.length || random(g) >= 0.034 + g.talent * 0.007 + (g.type === 2 ? 0.017 : 0)) return null;
+  g.breakthrough = { age: g.age, axes };
+  for (const index of axes) g.stats[index] = Math.min(110, g.stats[index] + between(g, 8, 12));
+  highlight(g, '限界突破', `${g.age}歳 · ${axes.map(index => labels(g)[index]).join('・')}の上限が110に`);
+  return g.breakthrough;
+}
+
+function retirement(g, ability, regular) {
+  const p = g.pro;
+  if (p.years < 2) return '';
+  if (g.age >= 45) return 'ベテランとして現役を全う';
+  const ageRisk = g.age < 30 ? 0 : g.age < 35 ? 0.045 : g.age < 38 ? 0.13 : 0.23;
+  const lossOfRole = p.topYears === 0 ? 0.30 : 0.09 + Math.min(3, p.yearsWithoutTop) * 0.082;
+  const skillProtection = clamp((ability - 70) / 25, 0, 1);
+  const performanceRisk = (regular ? 0.017 : lossOfRole) * (1 - skillProtection * 0.87);
+  if (random(g) >= ageRisk + performanceRisk) return '';
+  if (g.age >= 35 && (regular || ability >= 80)) return 'キャリアに区切り';
+  if (p.yearsWithoutTop >= 2 || !p.topYears) return '一軍での出場機会が限られた';
+  if (!regular && ability < 85) return '出場機会の減少';
+  return '本人の決断';
+}
+
 export function proYear(g) {
   if (g.phase !== 'pro') return null;
   g.age++;
   if (!g.pro) g.pro = { years: 0, topYears: 0, regularYears: 0, games: 0, hits: 0, hr: 0, wins: 0, strikeouts: 0, title: 0, bestYear: 0 };
   const p = g.pro;
   p.years++;
-  const effect = (g.age <= 26 ? 2.35 : g.age <= 31 ? 0.2 : -2.8) + (g.type === 2 && g.age <= 27 ? 0.55 : 0);
-  g.stats = g.stats.map(stat => clamp(stat + Math.round(effect) + between(g, -3, 3), 0, 100));
-  if (overall(g.stats) > overall(g.prime)) g.prime = [...g.stats];
-  const merit = overall(g.stats) / 10 + between(g, -14, 16) + Math.min(7, p.years) + (p.topYears > 0 ? 4 : 0)
-    - (g.draft.round === '育成指名' ? 4 : 0);
-  const firstTeam = merit >= 83;
-  const regular = merit >= 101;
+  const aging = g.age <= 26 ? 2 : g.age <= 31 ? 0 : g.age <= 35 ? -1 : g.age <= 39 ? -2 : -4;
+  const lateGrowth = g.type === 2 && g.age >= 24 && g.age <= 29 ? 1 : 0;
+  g.stats = g.stats.map((stat, i) => clamp(stat + aging + lateGrowth + between(g, -3, 3), 0, abilityCap(g, i)));
+  const breakthrough = tryBreakthrough(g);
+  if (!g.prime || overall(g.stats) > overall(g.prime)) g.prime = [...g.stats];
+  const ability = overall(g.stats) / 10;
+  const merit = ability + between(g, -11, 12) + Math.min(6, p.years)
+    + (p.regularYears >= 2 ? 7 : p.topYears > 0 ? 3 : 0)
+    - (g.draft.round === '育成指名' && !p.topYears ? 4 : 0);
+  const firstTeam = merit >= 81;
+  const regular = firstTeam && (merit >= 100 || (ability >= 92 && p.regularYears > 0));
   const pitcher = g.position === 'P';
-  const games = firstTeam ? (regular ? (pitcher ? between(g, 20, 34) : between(g, 85, 143))
+  const games = firstTeam ? (regular
+    ? (pitcher ? between(g, 23, 33) : between(g, ability >= 92 ? 118 : 90, 143))
     : (pitcher ? between(g, 2, 19) : between(g, 7, 82))) : 0;
   p.topYears += Number(firstTeam);
   p.regularYears += Number(regular);
+  p.yearsWithoutTop = firstTeam ? 0 : (p.yearsWithoutTop || 0) + 1;
   p.games += games;
   if (pitcher) {
-    p.wins += Math.round(games * (regular ? 0.47 : 0.24) * (0.65 + random(g) * 0.65));
-    p.strikeouts += Math.round(games * (regular ? 5.4 : 2.6) * (0.75 + random(g) * 0.5));
+    p.wins += Math.round(games * (regular ? clamp((ability - 48) / 93, 0.3, 0.66) : 0.24) * (0.80 + random(g) * 0.42));
+    p.strikeouts += Math.round(games * (regular ? (3.5 + g.stats[0] / 34 + g.stats[3] / 57) : 2.6) * (0.81 + random(g) * 0.4));
   } else {
-    p.hits += Math.round(games * (regular ? 1.11 : 0.61) * (0.75 + random(g) * 0.5));
-    p.hr += Math.round(games * g.stats[1] / 650 * (0.63 + random(g) * 0.8));
+    const hitsPerGame = regular ? clamp(0.8 + (g.stats[0] - 60) / 54, 0.8, 1.56) : 0.34 + g.stats[0] / 255;
+    const homeRunsPerGame = 0.045 + Math.max(0, g.stats[1] - 60) / 135;
+    p.hits += Math.round(games * hitsPerGame * (0.85 + random(g) * 0.31));
+    p.hr += Math.round(games * homeRunsPerGame * (regular ? 1 : 0.72) * (0.70 + random(g) * 0.60));
   }
   p.bestYear = Math.max(p.bestYear, games);
-  const award = regular && merit >= 113 && random(g) < 0.045;
+  const award = regular && merit >= 108 && random(g) < clamp((merit - 101) / 125, 0.04, 0.31);
   if (award) p.title++;
   if (firstTeam && p.topYears === 1) highlight(g, '一軍デビュー', `${g.age}歳`);
-  if (regular && p.regularYears === 1) highlight(g, '一軍定着への一歩', `${g.age}歳 · ${games}試合`);
+  if (regular && p.regularYears === 1) highlight(g, '一軍レギュラー', `${g.age}歳 · ${games}${pitcher ? '登板' : '試合'}`);
   if (award) highlight(g, 'タイトル獲得', `${g.age}歳`);
-  const exit = p.years >= 2 && (g.age >= 43 || random(g) < (
-    p.topYears === 0 ? 0.27 : g.age >= 35 ? 0.38 : g.age >= 30 ? 0.18 : regular ? 0.025 : 0.11));
-  if (exit) g.phase = 'done';
-  return { firstTeam, regular, award, games, age: g.age };
+  const reason = breakthrough ? '' : retirement(g, ability, regular);
+  if (reason) {
+    g.phase = 'done';
+    g.retirementReason = reason;
+  }
+  return { firstTeam, regular, award, games, age: g.age, breakthrough };
 }
 export function titleOf(g, humor = true) {
-  if (g.pro?.title) return '球界の至宝';
+  if (g.pro?.title >= 3) return '球界の至宝';
+  if (g.pro?.title) return 'タイトルホルダー';
   if (g.pro?.regularYears >= 3) return '一軍の屋台骨';
   if (g.draft && !g.hsStarts && g.path) return '遅れてきた天才';
   if (g.pro?.topYears) return g.draft.round === '育成指名' ? '育成の星' : '夢をつかんだ選手';

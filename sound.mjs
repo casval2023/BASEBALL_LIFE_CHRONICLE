@@ -7,7 +7,7 @@ const patterns = {
   landmark: [[196, 0, 0.18], [330, 0.12, 0.26], [392, 0.22, 0.31], [587, 0.31, 0.29]],
   retirement: [[392, 0, 0.21], [330, 0.12, 0.25], [262, 0.24, 0.33]]
 };
-const events = { draft: 'landmark', tournament: 'landmark', award: 'landmark', pro: 'growth', summer: 'growth' };
+const events = { breakthrough: 'rainbow', draft: 'landmark', tournament: 'landmark', award: 'landmark', pro: 'growth', summer: 'growth' };
 let context;
 let output;
 const voices = new Set();

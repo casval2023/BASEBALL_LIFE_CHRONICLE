@@ -1,12 +1,12 @@
 const cachePrefix = `baseball-life-chronicle:${self.registration.scope}:`;
-const cacheName = `${cachePrefix}v02`;
+const cacheName = `${cachePrefix}v03`;
 const files = [
-  './', './index.html', './style-v02.css', './app-v02.mjs', './engine.mjs', './life-card.mjs',
-  './cinema.mjs', './sound.mjs', './schools.mjs', './ranking.mjs', './manifest.webmanifest?v=02',
+  './', './index.html', './style-v03.css', './app-v03.mjs', './engine.mjs?v=03', './life-card.mjs?v=03',
+  './cinema.mjs?v=03', './sound.mjs?v=03', './schools.mjs', './ranking.mjs?v=03', './manifest.webmanifest?v=03',
   './icon-v02-192.png', './icon-v02-512.png', './icon-v02-maskable.png', './icon-v02-apple.png',
-  './assets/sandlot.webp', './assets/junior.webp', './assets/summer.webp', './assets/ballpark.webp',
-  './assets/continuation.webp', './assets/late-season.webp', './assets/draft.webp',
-  './assets/pro-batter.webp', './assets/pro-pitcher.webp', './assets/farewell.webp'
+  './photo-sandlot.webp', './photo-junior.webp', './photo-summer.webp', './photo-ballpark.webp',
+  './photo-continuation.webp', './photo-late-season.webp', './photo-draft.webp',
+  './photo-pro-batter.webp', './photo-pro-pitcher.webp', './photo-farewell.webp'
 ];
 
 self.addEventListener('install', event => {

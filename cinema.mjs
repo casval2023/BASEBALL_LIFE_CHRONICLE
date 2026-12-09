@@ -1,4 +1,4 @@
-import { bands, jobs, labels, stageAt } from './engine.mjs';
+import { bands, jobs, labels, stageAt } from './engine.mjs?v=03';
 
 export const effectModes = [
   ['intense', 'ドパガキモード'],
@@ -29,7 +29,7 @@ const photoFocus = {
 
 export function photoAsset(key) {
   const [x, y] = photoFocus[key];
-  return { src: new URL(`./assets/${key}.webp`, import.meta.url).href, x, y };
+  return { src: new URL(`./photo-${key}.webp`, import.meta.url).href, x, y };
 }
 
 export function careerPhoto(g) {
@@ -68,7 +68,8 @@ export function seasonMoment(g, last) {
     const summary = [
       `${g.age}歳で競技生活に幕`,
       g.pro?.title ? `タイトル ${g.pro.title}回` : '',
-      g.pro?.topYears ? `一軍出場 ${g.pro.topYears}年` : ''
+      g.pro?.topYears ? `一軍出場 ${g.pro.topYears}年` : '',
+      g.retirementReason
     ];
     if (last?.band !== undefined) {
       const { streak, band } = growthNotes(g, last);
@@ -107,6 +108,11 @@ export function seasonMoment(g, last) {
     }
     return { kind: last.previous ? 'streak-end' : 'growth', photo: basePhoto, title: band,
       detail: join(last.previous ? '成長期終了' : '', boost, g.starter ? 'レギュラー' : '出場争い'), impact: 0 };
+  }
+  if (last?.breakthrough) {
+    const { axes, age } = last.breakthrough;
+    return { kind: 'breakthrough', photo: careerPhoto(g), title: '限界突破',
+      detail: `${age}歳 · ${axes.map(index => labels(g)[index]).join('・')}の上限が110に`, impact: 3 };
   }
   if (last?.games !== undefined) {
     const debut = last.firstTeam && g.pro.topYears === 1;
