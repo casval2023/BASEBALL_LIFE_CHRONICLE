@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#22172d">
 <meta name="description" content="小学1年から競技引退まで。一人の選手を追う野球人生シミュレーション。">
-<link rel="manifest" href="./manifest.webmanifest?v=03">
+<link rel="manifest" href="./manifest.webmanifest?v=05">
 <link rel="icon" href="./icon-v02-192.png" type="image/png">
 <link rel="apple-touch-icon" href="./icon-v02-apple.png">
-<link rel="stylesheet" href="./style-v03.css">
+<link rel="stylesheet" href="./style-v05.css">
 <title>野球人生 CHRONICLE</title>
 </head>
 <body>
-<header class="top"><a href="./" aria-label="野球人生 CHRONICLE ホーム"><img src="./icon-v02-192.png" width="26" height="26" alt="">野球人生 <small>CHRONICLE</small></a><span>V03</span></header>
+<header class="top"><a href="./" aria-label="野球人生 CHRONICLE ホーム"><img src="./icon-v02-192.png" width="26" height="26" alt="">野球人生 <small>CHRONICLE</small></a><span>V05</span></header>
 <main id="app"></main>
 <footer>ゲーム内の架空の選手人生です。<br>入力した名前と実際の能力・才能には関係ありません。</footer>
 <template id="setup">
@@ -38,7 +38,7 @@
         <label>成長期発生の基準（%）<input name="onset" type="number" min="0" max="100" step="0.1" value="12" required disabled></label>
         <label>成長期継続（%）<input name="streak" type="number" min="0" max="100" step="0.1" value="60" required disabled></label>
       </div>
-      <fieldset><legend>成長抽選の重み</legend><div id="weights"></div><small>重みの合計を100%として抽選します。</small></fieldset>
+      <fieldset><legend>成長抽選の重み</legend><div id="weights"></div><small>各能力を個別に抽選します。重みの合計を100%として扱います。</small></fieldset>
     </div>
     <details class="preferences">
       <summary>演出と称号の設定 <span id="setup-effect-label">ドパガキモード</span></summary>
@@ -53,6 +53,6 @@
     <button class="primary" type="submit">野球人生をはじめる</button>
   </form>
 </template>
-<script type="module" src="./app-v03.mjs"></script>
+<script type="module" src="./app-v05.mjs"></script>
 </body>
 </html>

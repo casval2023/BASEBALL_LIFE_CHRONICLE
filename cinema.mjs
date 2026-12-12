@@ -1,4 +1,4 @@
-import { bands, jobs, labels, stageAt } from './engine.mjs?v=03';
+import { bands, jobs, labels, stageAt } from './engine.mjs?v=05';
 
 export const effectModes = [
   ['intense', 'ドパガキモード'],
@@ -81,6 +81,16 @@ export function seasonMoment(g, last) {
     const growth = last?.band === undefined ? {} : growthNotes(g, last);
     return { kind: 'draft', photo: 'draft', title: `ドラフト ${g.draft.round}`,
       detail: join(g.draft.team, last?.meet?.tournament, growth.streak, last?.band >= 5 ? growth.band : ''), impact: 3 };
+  }
+  if (g.careerEvents?.pending) {
+    return { kind: 'experiment-offer', photo: 'continuation', title: '新フォーム実験',
+      detail: join('フォーム研究室からの提案',
+        last?.band >= 5 ? `${bands[last.band][0]}の成長` : '', last?.streak ? '成長期' : ''), impact: 3 };
+  }
+  if (last?.careerEvent) {
+    const event = last.careerEvent;
+    return { ...event, photo: event.kind === 'training-event' ? stagePhoto(g) : 'continuation',
+      impact: event.kind === 'experiment-success' || event.kind === 'experiment-failure' ? 3 : 1 };
   }
   if (last?.arrival) {
     return { kind: 'arrival', photo: stagePhoto(g), title: last.arrival,

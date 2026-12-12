@@ -7,6 +7,8 @@ export const bands = [
   ['灰', 10, 0, 0], ['白', 42, 1, 2], ['青', 28, 3, 4],
   ['緑', 13, 5, 6], ['赤', 5, 7, 9], ['金', 1.7, 10, 13], ['虹', 0.3, 15, 20]
 ];
+export const experimentLimit = 5;
+const growthCeilings = [87, 90, 93, 96, 98, 100];
 export const defaults = { minTalent: 1, onset: 12, streak: 60, weights: bands.map(band => band[1]) };
 export const positions = {
   P: '投手', C: '捕手', '1B': '一塁手', '2B': '二塁手', '3B': '三塁手',
@@ -48,7 +50,7 @@ export const labels = g => g.position === 'P' ? pitchLabels : fieldLabels;
 
 export function start({ seed, name = '新人選手', position = 'SS', mode = 'real', settings = defaults, log = true }) {
   const g = {
-    rng: seed >>> 0, name, position, mode, settings, log, year: 0, phase: 'school', tier: 0,
+    rng: seed >>> 0, balanceVersion: 5, name, position, mode, settings, log, year: 0, phase: 'school', tier: 0,
     schoolName: '', streak: 0, longest: 0, highlights: [], records: [], starter: false,
     hsStarts: 0, postYear: 0, age: 6, prime: null
   };
@@ -58,9 +60,15 @@ export function start({ seed, name = '新人選手', position = 'SS', mode = 're
   g.aptitude = labels(g).map(() => between(g, -2, 2));
   return g;
 }
-function highlight(g, title, detail) {
+export function highlight(g, title, detail) {
   if (g.log) g.highlights.push({ title, detail });
 }
+function pickGrowthBand(g, weights, tilt) {
+  // A positive form or environment shifts the color odds separately for each ability.
+  const adjusted = weights.map((weight, i) => weight * Math.max(0.20, 1 + tilt * (i - 2) / 2.4) * (i === 6 ? 1.32 : 1));
+  return weighted(g, adjusted);
+}
+
 function grow(g, year, environment) {
   const cfg = g.settings;
   const growthCenter = [5, 8, 12][g.type];
@@ -70,6 +78,20 @@ function grow(g, year, environment) {
     ? (previous < 4 && random(g) < cfg.streak / 100 ? previous + 1 : 0)
     : (random(g) < Math.min(1, cfg.onset / 100 * (nearPeak ? 1.65 : 0.72)) ? 1 : 0);
   g.longest = Math.max(g.longest, g.streak);
+  if (g.balanceVersion === 5) {
+    const tilt = (g.talent - 2.5) * 0.10 + (nearPeak ? 0.12 : 0)
+      + environment * 0.36 + g.streak * 0.09;
+    const statBands = g.stats.map((_, i) => pickGrowthBand(g, cfg.weights, tilt + g.aptitude[i] * 0.06));
+    const deltas = g.stats.map((stat, i) => {
+      const [, , min, max] = bands[statBands[i]];
+      const adjustment = (g.talent - 2.5) * 0.24 + (nearPeak ? 0.45 : 0)
+        + environment + (g.streak ? 1.8 + g.streak * 0.45 : 0);
+      const amount = between(g, min, max) + Math.floor(adjustment + random(g));
+      return progressAbility(g, i, Math.max(0, amount), true) - stat;
+    });
+    g.stats = g.stats.map((stat, i) => stat + deltas[i]);
+    return { band: Math.max(...statBands), statBands, deltas, streak: g.streak, previous };
+  }
   const band = weighted(g, cfg.weights);
   const [, , min, max] = bands[band];
   const base = between(g, min, max);
@@ -121,7 +143,8 @@ function draft(g, source) {
     ? (g.starter ? 1.28 : g.hsStarts > 0 ? 0.74 : 0.38) * (g.records[2]?.national ? 1.6 : 1)
     : (g.starter ? 1.25 : 0.53);
   const base = source === '高校' ? 0.00076 : 0.00115;
-  if (random(g) >= Math.min(0.34, base * modes[g.mode].draft * visibility * eligibility)) return false;
+  const balanceFactor = g.balanceVersion === 5 ? 1.37 : 1;
+  if (random(g) >= Math.min(0.34, base * modes[g.mode].draft * visibility * eligibility * balanceFactor)) return false;
   const grade = random(g) + (ability - 70) / 90;
   g.draft = { source, year: g.age, round: grade > 0.97 ? '1位' : grade > 0.45 ? `${between(g, 2, 6)}位` : '育成指名',
     team: proTeams[between(g, 0, proTeams.length - 1)] };
@@ -186,18 +209,29 @@ export function abilityCap(g, index) {
   return g.breakthrough?.axes.includes(index) ? 110 : 100;
 }
 
+export function progressAbility(g, index, amount, regularTraining = false) {
+  const current = g.stats[index];
+  const hardCap = abilityCap(g, index);
+  if (g.balanceVersion !== 5 || amount <= 0) return clamp(current + amount, 0, hardCap);
+  const successes = Math.min(experimentLimit, g.careerEvents?.successes || 0);
+  const ceiling = hardCap - (100 - growthCeilings[successes]);
+  const proportion = Math.max(0.35, 1 - Math.max(0, current - 71) * 0.037);
+  const growth = regularTraining ? Math.max(1, Math.round(amount * proportion)) : amount;
+  return Math.min(ceiling, current + growth);
+}
+
 export const abilityCeiling = g => 1000 + Math.round(100 * (g.breakthrough?.axes.length || 0) / g.stats.length);
 
 function tryBreakthrough(g) {
   const p = g.pro;
-  if (g.breakthrough || g.age > 32 || p.years < 2 || p.topYears === 0 || overall(g.stats) < 865) return null;
+  if (g.breakthrough || g.age > 32 || p.years < 2 || p.topYears === 0 || overall(g.stats) < (g.balanceVersion === 5 ? 815 : 865)) return null;
   const axes = g.stats.map((value, index) => ({ value, index }))
-    .filter(stat => stat.value >= 92)
+    .filter(stat => stat.value >= (g.balanceVersion === 5 ? 85 : 92))
     .sort((a, b) => b.value - a.value || g.aptitude[b.index] - g.aptitude[a.index])
     .slice(0, 2).map(stat => stat.index);
   if (!axes.length || random(g) >= 0.034 + g.talent * 0.007 + (g.type === 2 ? 0.017 : 0)) return null;
   g.breakthrough = { age: g.age, axes };
-  for (const index of axes) g.stats[index] = Math.min(110, g.stats[index] + between(g, 8, 12));
+  for (const index of axes) g.stats[index] = progressAbility(g, index, between(g, 8, 12));
   highlight(g, '限界突破', `${g.age}歳 · ${axes.map(index => labels(g)[index]).join('・')}の上限が110に`);
   return g.breakthrough;
 }
@@ -225,15 +259,16 @@ export function proYear(g) {
   p.years++;
   const aging = g.age <= 26 ? 2 : g.age <= 31 ? 0 : g.age <= 35 ? -1 : g.age <= 39 ? -2 : -4;
   const lateGrowth = g.type === 2 && g.age >= 24 && g.age <= 29 ? 1 : 0;
-  g.stats = g.stats.map((stat, i) => clamp(stat + aging + lateGrowth + between(g, -3, 3), 0, abilityCap(g, i)));
+  g.stats = g.stats.map((_, i) => progressAbility(g, i, aging + lateGrowth + between(g, -3, 3), true));
   const breakthrough = tryBreakthrough(g);
   if (!g.prime || overall(g.stats) > overall(g.prime)) g.prime = [...g.stats];
   const ability = overall(g.stats) / 10;
   const merit = ability + between(g, -11, 12) + Math.min(6, p.years)
     + (p.regularYears >= 2 ? 7 : p.topYears > 0 ? 3 : 0)
     - (g.draft.round === '育成指名' && !p.topYears ? 4 : 0);
-  const firstTeam = merit >= 81;
-  const regular = firstTeam && (merit >= 100 || (ability >= 92 && p.regularYears > 0));
+  const firstTeam = merit >= (g.balanceVersion === 5 ? 76 : 81);
+  const regular = firstTeam && (merit >= (g.balanceVersion === 5 ? 94 : 100)
+    || (ability >= (g.balanceVersion === 5 ? 86 : 92) && p.regularYears > 0));
   const pitcher = g.position === 'P';
   const games = firstTeam ? (regular
     ? (pitcher ? between(g, 23, 33) : between(g, ability >= 92 ? 118 : 90, 143))
@@ -252,7 +287,7 @@ export function proYear(g) {
     p.hr += Math.round(games * homeRunsPerGame * (regular ? 1 : 0.72) * (0.70 + random(g) * 0.60));
   }
   p.bestYear = Math.max(p.bestYear, games);
-  const award = regular && merit >= 108 && random(g) < clamp((merit - 101) / 125, 0.04, 0.31);
+  const award = regular && merit >= (g.balanceVersion === 5 ? 105 : 108) && random(g) < clamp((merit - 101) / 125, 0.04, 0.31);
   if (award) p.title++;
   if (firstTeam && p.topYears === 1) highlight(g, '一軍デビュー', `${g.age}歳`);
   if (regular && p.regularYears === 1) highlight(g, '一軍レギュラー', `${g.age}歳 · ${games}${pitcher ? '登板' : '試合'}`);

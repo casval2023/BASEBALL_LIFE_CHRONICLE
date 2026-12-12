@@ -1,14 +1,19 @@
-import { careerPhoto, photoAsset } from './cinema.mjs?v=03';
-import { cohortSize, higherScores, proCohort, higherProPeaks } from './ranking.mjs?v=03';
-import { labels, overall, positions, modes, jobs, talentType, titleOf, stageLabels, abilityCeiling } from './engine.mjs?v=03';
+import { careerPhoto, photoAsset } from './cinema.mjs?v=05';
+import { experimentHistory } from './career-events.mjs?v=05';
+import { cohortSize, higherScores, proCohort, higherProPeaks, legacyRanking } from './ranking.mjs?v=05';
+import { labels, overall, positions, modes, jobs, talentType, titleOf, stageLabels, abilityCeiling } from './engine.mjs?v=05';
 
 const format = value => value.toLocaleString('ja-JP');
 export function resultData(g, humor) {
   const stats = g.prime || g.stats;
-  const rank = higherScores[g.mode]?.[g.hsScore];
+  const legacy = g.balanceVersion !== 5;
+  const benchmark = legacy && legacyRanking ? legacyRanking : { higherScores, higherProPeaks, proCohort };
+  const rank = benchmark.higherScores[g.mode]?.[g.hsScore];
+  const rankNumber = rank === undefined ? null : Math.min(cohortSize, rank + 1);
   const p = g.pro;
   const score = overall(stats);
-  const proRank = higherProPeaks[g.mode]?.[score];
+  const proRank = benchmark.higherProPeaks[g.mode]?.[score];
+  const peakRank = proRank === undefined ? null : Math.min(benchmark.proCohort[g.mode], proRank + 1);
   const breakthrough = g.breakthrough
     ? `限界突破 ${g.breakthrough.age}歳 · ${g.breakthrough.axes.map(index => labels(g)[index]).join('・')}` : '';
   const careerNotes = [breakthrough, g.longest ? `成長期 最長${g.longest}年` : ''].filter(Boolean).join(' / ');
@@ -18,26 +23,32 @@ export function resultData(g, humor) {
   const proStats = p ? (g.position === 'P'
     ? `${p.games}登板 / ${p.wins}勝 / ${p.strikeouts}奪三振`
     : `${p.games}試合 / ${p.hits}安打 / ${p.hr}本塁打`) : '—';
+  const forms = experimentHistory(g);
+  const form = forms.at(-1);
+  const outcomes = { success: '成功', failure: '失敗', pass: '見送り' };
+  const formSummary = Object.entries(outcomes).map(([value, label]) =>
+    `${label}${forms.filter(item => item.outcome === value).length}回`).join(' / ');
   const rows = [
     ...g.records.map(r => [stageLabels[r.stage], `${r.name} · ${r.tournament}`, `${r.status}${r.number ? ` / 背番号 ${r.number}` : ''}`]),
     ['卒業後', amateur],
     ['ドラフト', g.draft ? `${g.draft.year}歳・${g.draft.source}から${g.draft.round} / ${g.draft.team}` : '指名なし'],
     ['プロ通算', proStats, p ? `在籍 ${p.years}年 / 一軍 ${p.topYears}年（レギュラー ${p.regularYears}年） / タイトル ${p.title}回` : ''],
+    ...(form ? [['フォーム実験', `${formSummary}`, `最後は${form.age}歳で${outcomes[form.outcome]}${form.detail ? ' · ' + form.detail : ''}`]] : []),
     ['競技引退', [`${g.age}歳 / 素質 ${g.talent} / ${talentType(g)}`, g.retirementReason].filter(Boolean).join(' / '), careerNotes]
   ];
   return {
     name: g.name, title: titleOf(g, humor), position: positions[g.position], mode: modes[g.mode].label,
     stats, statLabels: labels(g), score, ceiling: abilityCeiling(g), radarMax: g.breakthrough ? 110 : 100, peak: Boolean(g.prime), pro: Boolean(g.draft),
-    high: g.hsScore, rank: rank === undefined ? 'カスタムは順位集計対象外' : `${format(cohortSize)}人中 ${format(rank + 1)}位`,
-    peakRank: proRank === undefined ? null : proRank + 1, peakCohort: proCohort[g.mode],
-    rankNumber: rank === undefined ? null : rank + 1,
+    high: g.hsScore, rank: rank === undefined ? 'カスタムは順位集計対象外' : `${format(cohortSize)}人中 ${format(rankNumber)}位`,
+    peakRank, peakCohort: benchmark.proCohort[g.mode], legacy,
+    rankNumber,
     career: g.draft ? g.draft.team : g.path && g.path !== 'retire' ? jobs[g.path] : g.records[2]?.name,
     age: g.age, photo: careerPhoto(g),
     rows
   };
 }
 
-export const cardSize = { width: 720, height: 1250 };
+export const cardSizeFor = data => ({ width: 720, height: 1250 + (data.rows.length - 7) * 62 });
 
 const font = '"Noto Sans CJK JP","Hiragino Sans","Yu Gothic",sans-serif';
 const colors = {
@@ -96,7 +107,7 @@ function drawBanner(ctx, data, photo, frame, width, accent) {
   print(ctx, data.title, 34, 147, 49, accent, 900, 442);
   print(ctx, data.name, 37, 205, 38, '#fff8ed', 800, 405);
   print(ctx, `${data.position}  /  ${data.career || '少年野球'}`, 38, 244, 22, '#fffaf2', 750, 405);
-  print(ctx, `${data.mode}　${data.age}歳で引退`, 38, 279, 20, '#f1deed', 700, 405);
+  print(ctx, `${data.mode}　${data.age}歳で引退${data.legacy ? ' · 旧ルール換算' : ''}`, 38, 279, 20, '#f1deed', 700, 405);
 }
 
 function drawMetrics(ctx, data, accent) {
@@ -168,7 +179,7 @@ function drawRadar(ctx, data) {
 }
 
 export async function drawCard(canvas, data) {
-  const { width, height } = cardSize;
+  const { width, height } = cardSizeFor(data);
   canvas.width = width;
   canvas.height = height;
   const frame = photoAsset(data.photo);
@@ -192,5 +203,5 @@ export async function drawCard(canvas, data) {
     print(ctx, line, 153, y + 27, 21, colors.ink, 790, 522);
     if (extra) print(ctx, extra, 153, y + 49, 17, colors.soft, 650, 522);
   });
-  print(ctx, '架空のゲーム結果です。名前と実際の能力・才能に関係はありません。', 32, 1229, 15, colors.soft, 650, 656);
+  print(ctx, '架空のゲーム結果です。名前と実際の能力・才能に関係はありません。', 32, height - 21, 15, colors.soft, 650, 656);
 }
