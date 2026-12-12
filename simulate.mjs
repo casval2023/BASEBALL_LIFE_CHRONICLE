@@ -22,7 +22,7 @@ for (const [mode, offset] of [['real', 0], ['dream', 0x521978ac]]) {
   const career = { college: 0, company: 0, independent: 0, retiredAfterHigh: 0, koshienBench: 0,
     districtRegular: [0, 0, 0], districtTotal: [0, 0, 0], pro: 0, draft: {}, noTop: 0, regular: 0,
     award: 0, lateDraft: 0, yearsPro: 0, agePro: 0, gamesPro: 0, hitsBatters: 0, proBatters: 0,
-    winsPitchers: 0, proPitchers: 0, retirement: {}, highScoreSum: 0, peak950: 0, peak950Under30: 0, peak950Age: 0, peak950Years: 0, peak950Games: 0, breakthroughs: 0, over1000: 0, offers: 0, accepted: 0, successful: 0, trainingEvents: 0, fiveSuccesses: 0, capped: 0, maxPeak: 0, goldYears: 0, rainbowYears: 0, goldCareers: 0, rainbowCareers: 0, streakCareers: 0 };
+    winsPitchers: 0, proPitchers: 0, retirement: {}, highScoreSum: 0, peak950: 0, peak950Under30: 0, peak950Age: 0, peak950Years: 0, peak950Games: 0, breakthroughs: 0, over1000: 0, offers: 0, accepted: 0, successful: 0, doctorOffers: 0, doctorAccepted: 0, doctorSuccessful: 0, trainingEvents: 0, fiveSuccesses: 0, capped: 0, maxPeak: 0, goldYears: 0, rainbowYears: 0, goldCareers: 0, rainbowCareers: 0, streakCareers: 0 };
   for (let i = 0; i < total; i++) {
     const policy = { rng: (i ^ offset ^ 0xa110bb93) >>> 0 };
     const g = start({ seed: (i ^ offset) >>> 0, mode, position: random(policy) < 0.28 ? 'P' : 'SS', log: false });
@@ -55,6 +55,10 @@ for (const [mode, offset] of [['real', 0], ['dream', 0x521978ac]]) {
     if (g.records.length !== 3 || g.hsScore < 0 || g.hsScore > 1000) throw Error('Invalid school career');
     if (g.stats.some((s, i) => s < 0 || s > abilityCap(g, i))) throw Error('Invalid ability');
     const forms = experimentHistory(g);
+    const doctors = forms.filter(form => form.kind === 'doctor');
+    career.doctorOffers += doctors.length;
+    career.doctorAccepted += doctors.filter(form => form.outcome !== 'pass').length;
+    career.doctorSuccessful += doctors.filter(form => form.outcome === 'success').length;
     career.offers += Number(forms.length > 0);
     career.accepted += forms.filter(form => form.outcome !== 'pass').length;
     career.successful += forms.filter(form => form.outcome === 'success').length;
@@ -62,7 +66,7 @@ for (const [mode, offset] of [['real', 0], ['dream', 0x521978ac]]) {
     career.fiveSuccesses += Number(successes === 5);
     const capped = (g.prime || g.stats).some((stat, index) => stat === abilityCap(g, index));
     career.capped += Number(capped);
-    if (forms.length > 5 || (capped && successes < 5)) throw Error('Unexpected ability ceiling or experiment count');
+    if (forms.length - doctors.length > 5 || doctors.length > 1 || (capped && successes < 5)) throw Error('Unexpected ability ceiling or experiment count');
     career.goldYears += gold;
     career.rainbowYears += rainbow;
     career.goldCareers += Number(gold > 0);

@@ -1,4 +1,4 @@
-import { bands, jobs, labels, stageAt } from './engine.mjs?v=05';
+import { bands, jobs, labels, stageAt } from './engine.mjs?v=06';
 
 export const effectModes = [
   ['intense', 'ドパガキモード'],
@@ -19,6 +19,7 @@ const photoFocus = {
   junior: [0.64, 0.48],
   summer: [0.67, 0.53],
   ballpark: [0.55, 0.53],
+  'dr-mirai': [0.73, 0.42],
   continuation: [0.71, 0.49],
   'late-season': [0.65, 0.51],
   draft: [0.66, 0.42],
@@ -83,13 +84,15 @@ export function seasonMoment(g, last) {
       detail: join(g.draft.team, last?.meet?.tournament, growth.streak, last?.band >= 5 ? growth.band : ''), impact: 3 };
   }
   if (g.careerEvents?.pending) {
-    return { kind: 'experiment-offer', photo: 'continuation', title: '新フォーム実験',
-      detail: join('フォーム研究室からの提案',
+    const doctor = g.careerEvents.pending.kind === 'doctor';
+    return { kind: doctor ? 'mirai-offer' : 'experiment-offer', photo: doctor ? 'dr-mirai' : 'continuation',
+      title: doctor ? 'ミライ博士の改造' : '新フォーム実験',
+      detail: join(doctor ? '「キミの可能性、ワシに預けてみないか？」' : 'フォーム研究室からの提案',
         last?.band >= 5 ? `${bands[last.band][0]}の成長` : '', last?.streak ? '成長期' : ''), impact: 3 };
   }
   if (last?.careerEvent) {
     const event = last.careerEvent;
-    return { ...event, photo: event.kind === 'training-event' ? stagePhoto(g) : 'continuation',
+    return { ...event, photo: event.kind === 'training-event' ? stagePhoto(g) : event.experiment === 'doctor' ? 'dr-mirai' : 'continuation',
       impact: event.kind === 'experiment-success' || event.kind === 'experiment-failure' ? 3 : 1 };
   }
   if (last?.arrival) {

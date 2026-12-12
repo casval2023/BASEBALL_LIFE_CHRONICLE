@@ -1,7 +1,7 @@
-import { careerPhoto, photoAsset } from './cinema.mjs?v=05';
-import { experimentHistory } from './career-events.mjs?v=05';
-import { cohortSize, higherScores, proCohort, higherProPeaks, legacyRanking } from './ranking.mjs?v=05';
-import { labels, overall, positions, modes, jobs, talentType, titleOf, stageLabels, abilityCeiling } from './engine.mjs?v=05';
+import { careerPhoto, photoAsset } from './cinema.mjs?v=06';
+import { experimentHistory } from './career-events.mjs?v=06';
+import { cohortSize, higherScores, proCohort, higherProPeaks, legacyRanking } from './ranking.mjs?v=06';
+import { labels, overall, positions, modes, jobs, talentType, titleOf, stageLabels, abilityCeiling } from './engine.mjs?v=06';
 
 const format = value => value.toLocaleString('ja-JP');
 export function resultData(g, humor) {
@@ -24,16 +24,18 @@ export function resultData(g, humor) {
     ? `${p.games}登板 / ${p.wins}勝 / ${p.strikeouts}奪三振`
     : `${p.games}試合 / ${p.hits}安打 / ${p.hr}本塁打`) : '—';
   const forms = experimentHistory(g);
-  const form = forms.at(-1);
+  const form = forms.filter(item => item.kind !== 'doctor').at(-1);
+  const doctor = forms.find(item => item.kind === 'doctor');
   const outcomes = { success: '成功', failure: '失敗', pass: '見送り' };
   const formSummary = Object.entries(outcomes).map(([value, label]) =>
-    `${label}${forms.filter(item => item.outcome === value).length}回`).join(' / ');
+    `${label}${forms.filter(item => item.kind !== 'doctor' && item.outcome === value).length}回`).join(' / ');
   const rows = [
     ...g.records.map(r => [stageLabels[r.stage], `${r.name} · ${r.tournament}`, `${r.status}${r.number ? ` / 背番号 ${r.number}` : ''}`]),
     ['卒業後', amateur],
     ['ドラフト', g.draft ? `${g.draft.year}歳・${g.draft.source}から${g.draft.round} / ${g.draft.team}` : '指名なし'],
     ['プロ通算', proStats, p ? `在籍 ${p.years}年 / 一軍 ${p.topYears}年（レギュラー ${p.regularYears}年） / タイトル ${p.title}回` : ''],
     ...(form ? [['フォーム実験', `${formSummary}`, `最後は${form.age}歳で${outcomes[form.outcome]}${form.detail ? ' · ' + form.detail : ''}`]] : []),
+    ...(doctor ? [['ミライ博士', `${doctor.age}歳で${outcomes[doctor.outcome]}`, doctor.detail]] : []),
     ['競技引退', [`${g.age}歳 / 素質 ${g.talent} / ${talentType(g)}`, g.retirementReason].filter(Boolean).join(' / '), careerNotes]
   ];
   return {
